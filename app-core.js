@@ -45,12 +45,47 @@ function requireAdmin(actionLabel = 'Bu işlem'){
   return false;
 }
 
-function uConn(online){
-  APP_FIREBASE_CONNECTED = online === true;
+// Bağlantı rozeti. Firebase '.info/connected' sayfa açılırken önce false bildirir; bu "çevrimdışı" değil "bağlanıyor" demektir.
+// Bu yüzden ilk bağlantıda 12 sn, bağlandıktan sonraki kısa kopmalarda 4 sn tolerans tanınır; süre dolarsa "Çevrimdışı" yazılır.
+let APP_FIREBASE_EVER_CONNECTED = false;
+let _connGraceTimer = null, _connFallbackTimer = null, _connFallbackDone = false;
+const _connT0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+
+function _paintConn(state){
   const d=document.getElementById('connDot'),t=document.getElementById('connTxt'),b=document.getElementById('connBadge');if(!d||!t||!b)return;
   d.textContent='';
-  if(APP_BROWSER_ONLINE && APP_FIREBASE_CONNECTED){t.textContent='Bağlı';b.className='nav-link conn-badge is-online';b.title='Firebase bağlantısı aktif';}
+  if(state === 'online'){t.textContent='Bağlı';b.className='nav-link conn-badge is-online';b.title='Firebase bağlantısı aktif';}
+  else if(state === 'pending'){t.textContent='Bağlanıyor...';b.className='nav-link conn-badge is-pending';b.title='Firebase bağlantısı kuruluyor';}
   else{t.textContent='Çevrimdışı';b.className='nav-link conn-badge is-offline';b.title=APP_BROWSER_ONLINE?'Firebase bağlantısı yok':'İnternet bağlantısı yok';}
+}
+
+// WebSocket bazı ağlarda (okul/kurum güvenlik duvarı, proxy) takılır; SDK 30 sn sonra pes edip yeniden dener.
+// 7 sn içinde bağlanılamazsa bağlantı uzun yoklama (long polling) ile yeniden kurulur.
+function _connSwitchToLongPolling(){
+  if(_connFallbackDone || APP_FIREBASE_CONNECTED || !APP_BROWSER_ONLINE) return;
+  _connFallbackDone = true;
+  try{
+    database.INTERNAL.forceLongPolling();
+    database.goOffline();
+    database.goOnline();
+    console.info('[Bağlantı] WebSocket 7 sn içinde kurulamadı; uzun yoklama (long polling) ile yeniden deneniyor.');
+  }catch(e){ console.warn('[Bağlantı] Uzun yoklamaya geçilemedi:', e); }
+}
+_connFallbackTimer = setTimeout(_connSwitchToLongPolling, 7000);
+
+function uConn(online){
+  APP_FIREBASE_CONNECTED = online === true;
+  clearTimeout(_connGraceTimer);
+  if(APP_BROWSER_ONLINE && APP_FIREBASE_CONNECTED){
+    if(!APP_FIREBASE_EVER_CONNECTED && _connT0) console.info('[Bağlantı] Firebase bağlandı: ' + Math.round(performance.now() - _connT0) + ' ms');
+    APP_FIREBASE_EVER_CONNECTED = true;
+    clearTimeout(_connFallbackTimer);
+    _paintConn('online');
+    return;
+  }
+  if(!APP_BROWSER_ONLINE){ _paintConn('offline'); return; }
+  _paintConn('pending');
+  _connGraceTimer = setTimeout(() => { if(!(APP_BROWSER_ONLINE && APP_FIREBASE_CONNECTED)) _paintConn('offline'); }, APP_FIREBASE_EVER_CONNECTED ? 4000 : 12000);
 }
 
 database.ref('.info/connected').on('value',snap=>uConn(snap.val()===true),()=>uConn(false));
@@ -174,13 +209,19 @@ function checkAuth(){
       if(getEl('userEmail'))getEl('userEmail').textContent=user.email;
       document.body.classList.remove('is-admin');
       try {
-  const tokenResult = await user.getIdTokenResult(true);
+  // Önbellekteki jeton kullanılır (ağ beklemez): veri yüklemesi ağ gecikmesine takılmasın.
+  const tokenResult = await user.getIdTokenResult();
   if (tokenResult.claims.admin === true) {
     document.body.classList.add('is-admin');
   }
 } catch (e) {
   console.warn('Admin claim okunamadı:', e);
 }
+      // Yetki (claim) değişikliklerini yakalamak için jeton arka planda yenilenir; sayfa yüklemesini geciktirmez.
+      user.getIdTokenResult(true).then(tr => {
+        if(auth.currentUser !== user) return;
+        document.body.classList.toggle('is-admin', tr.claims.admin === true);
+      }).catch(e => console.warn('Admin claim yenilenemedi:', e));
       
       // Yenileme sonrası mevcut URL hash'ini oku ve o sekmede kal
       setTimeout(() => { 

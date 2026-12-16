@@ -3629,3 +3629,56 @@ body.desktop-site-mode .bottom-nav {
     scroll-behavior: auto !important;
   }
 }
+
+/* Ders Analizi — kompakt öğrenci listesi */
+.subj-stu-list-scroll { max-height:460px; overflow:auto; border:1px solid #dee2e6; border-radius:6px; }
+.subj-stu-list-table { font-size:0.8em; }
+.subj-stu-list-table th, .subj-stu-list-table td { padding:2px 6px !important; line-height:1.25; white-space:nowrap; }
+.subj-stu-list-table th { position:sticky; top:0; background:#f1f4f9; z-index:1; }
+.subj-stu-list-table td.subj-stu-name { white-space:normal; }
+.subj-stu-list-count { font-weight:400; color:#6c757d; font-size:0.9em; }
+
+/* ===== ÖĞRENCİ PROFİLİ — SINAV TÜRÜ AYRIMI (TYT / AYT vb. ilk bakışta ayırt edilsin) ===== */
+/* Palet: bu öğrencide görünen türler arasında çakışmaz; TYT = mavi, AYT = turuncu. */
+.pe-color-0 { --pe-color:#1d4ed8; --pe-rgb:29,78,216; }   /* mavi */
+.pe-color-1 { --pe-color:#ea580c; --pe-rgb:234,88,12; }   /* turuncu */
+.pe-color-2 { --pe-color:#15803d; --pe-rgb:21,128,61; }   /* yeşil */
+.pe-color-3 { --pe-color:#7e22ce; --pe-rgb:126,34,206; }  /* mor */
+.pe-color-4 { --pe-color:#b91c1c; --pe-rgb:185,28,28; }   /* kırmızı */
+.pe-color-5 { --pe-color:#0e7490; --pe-rgb:14,116,144; }  /* camgöbeği */
+.pe-color-6 { --pe-color:#a16207; --pe-rgb:161,98,7; }    /* altın */
+.pe-color-7 { --pe-color:#334155; --pe-rgb:51,65,85; }    /* kurşun */
+
+#kCont .exam-type-block.karne-bolum.pe-block {
+  --exam-color: var(--pe-color); --exam-color-rgb: var(--pe-rgb);
+  border: 1px solid rgba(var(--pe-rgb),0.35);
+  border-left: 8px solid var(--pe-color);
+  border-right: 8px solid var(--pe-color);
+  background: rgba(var(--pe-rgb),0.05);
+  background: color-mix(in srgb, var(--pe-color) 5%, #ffffff);
+  padding-top: 0;
+  overflow: hidden;
+}
+#kCont .exam-type-block.karne-bolum.pe-block > h5 {
+  background: var(--pe-color);
+  color: #fff !important;
+  margin: 0 -16px 12px !important;
+  padding: 10px 16px !important;
+  border-bottom: 0 !important;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+#kCont .exam-type-block.karne-bolum.pe-block > h5 .etb-count {
+  background: rgba(255,255,255,0.22);
+  color: #fff;
+}
+#kCont .exam-type-block.karne-bolum.pe-block table.table > thead > tr > th {
+  background: rgba(var(--pe-rgb),0.14) !important;
+  background: color-mix(in srgb, var(--pe-color) 14%, #ffffff) !important;
+  border-bottom: 2px solid var(--pe-color) !important;
+}
+/* Genel .table-responsive üst boşluk/ayırıcı kuralını bu liste için kapat (başlık ile liste arası boşluk kalmasın) */
+#anlRes .subj-stu-list .subj-stu-list-scroll { margin-top: 0 !important; padding-top: 0 !important; }
+#anlRes .subj-stu-list .subj-stu-list-scroll::before { content: none !important; display: none !important; }
+#anlRes .subj-stu-list .single-exam-chart-title { margin-bottom: 6px; }

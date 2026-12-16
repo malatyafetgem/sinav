@@ -1,1 +1,1 @@
-const APP_VERSION = 'AU84';
+const APP_VERSION = 'AU86';

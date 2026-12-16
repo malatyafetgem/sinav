@@ -711,6 +711,27 @@ function setRiskLevel(level) {
   if(typeof applyExamColorToFilters === 'function') applyExamColorToFilters();
 }
 
+// Kutu grafiği eşiği: sınav türü VE sınıf seviyesi birlikte değerlendirilir (örn. 11. sınıf TYT sayısı, 12. sınıf TYT sayısından bağımsızdır).
+// grades: tek seviye ('11'), seviye dizisi veya boş. Birden çok seviye varsa en az sınavı olan seviyenin sayısı döner.
+function countExamsForTypeGrade(examType, grades) {
+  let list = (Array.isArray(grades) ? grades : [grades]).map(g => String(g == null ? '' : g).trim()).filter(Boolean);
+  list = [...new Set(list)];
+  const countFor = (g) => {
+    let dates = new Set();
+    Object.values(EXAM_META || {}).forEach(m => {
+      if(!m || m.examType !== examType) return;
+      if(g) {
+        let mg = (typeof metaGrades === 'function') ? metaGrades(m) : [];
+        if(mg.length && !mg.includes('*') && !mg.includes(g)) return;
+      }
+      dates.add(m.date);
+    });
+    return dates.size;
+  };
+  if(!list.length) return countFor('');
+  return Math.min(...list.map(countFor));
+}
+
 function calcBoxPlot(values) {
   // null/undefined önce filtrele, sonra sayıya çevir (Number(null)=0 tuzağından kaçın)
   let arr = (values||[]).filter(v => v !== null && v !== undefined).map(Number).filter(v => !isNaN(v)).sort((a,b) => a-b);
@@ -1146,6 +1167,7 @@ function rH(){
     <div class="card-body report-card-body">`;
 
   let typsIdx = 0;
+  let _peColors = studentProfileColorMap(typs);
   typs.forEach(t=>{
     let el=grp[t].sort((a,b)=>srt(a.date,b.date));
     // --- Sanal "Katılmadı" satırları: sınıf seviyesinde var olup öğrenci için kaydı bulunmayan sınavlar ---
@@ -1178,7 +1200,7 @@ function rH(){
     let _examCount = el.filter(e=>!e.abs).length;
     let _examColorIdx = (typeof examColorIdx === 'function') ? examColorIdx(t) : 0;
     let _examLabel = (typeof toExamLabel === 'function') ? toExamLabel(t) : t;
-    h+=`<div class="karne-bolum exam-type-block exam-color-${_examColorIdx}${isFirstType?' exam-type-first':''}" data-stu-name="${stuNameSafe}" data-stu-class="${stuClassSafe}"><h5 class="mt-3 mb-2 text-primary border-bottom pb-2"><span>${escapeHtml(_examLabel)} Sınavları</span><span class="etb-count no-print">${_examCount} Sınav</span></h5>${cardsHtml}${riskCardsHtml}<div id="${bpKarneId}" class="student-profile-part student-profile-boxplot-part"></div><div class="student-profile-part student-profile-table-part"><div class="scroll-hint"><i class="fas fa-arrows-alt-h me-1"></i>Tabloyu kaydırın</div><div class="scroll"><table class="table table-sm table-bordered table-striped" data-sh="${escapeHtml(t)}"><thead><tr><th>#</th><th>Tarih</th><th>Yayınevi</th>${sb.map(x=>`<th title="${escapeHtml(toTitleCase(x))}">${escapeHtml(abbrevSub(x,shorten))}</th>`).join('')}<th>Top. Net</th><th>Puan</th><th>Snf(S/K)</th><th>Kurum(S/K)</th></tr></thead><tbody>`;
+    h+=`<div class="karne-bolum exam-type-block exam-color-${_examColorIdx} pe-block pe-color-${_peColors[t]}${isFirstType?' exam-type-first':''}" data-stu-name="${stuNameSafe}" data-stu-class="${stuClassSafe}"><h5 class="mt-3 mb-2 text-primary border-bottom pb-2"><span>${escapeHtml(_examLabel)} Sınavları</span><span class="etb-count no-print">${_examCount} Sınav</span></h5>${cardsHtml}${riskCardsHtml}<div id="${bpKarneId}" class="student-profile-part student-profile-boxplot-part"></div><div class="student-profile-part student-profile-table-part"><div class="scroll-hint"><i class="fas fa-arrows-alt-h me-1"></i>Tabloyu kaydırın</div><div class="scroll"><table class="table table-sm table-bordered table-striped" data-sh="${escapeHtml(t)}"><thead><tr><th>#</th><th>Tarih</th><th>Yayınevi</th>${sb.map(x=>`<th title="${escapeHtml(toTitleCase(x))}">${escapeHtml(abbrevSub(x,shorten))}</th>`).join('')}<th>Top. Net</th><th>Puan</th><th>Snf(S/K)</th><th>Kurum(S/K)</th></tr></thead><tbody>`;
     
     let kIdx = 1;
     el.forEach(e=>{
@@ -1356,13 +1378,31 @@ function buildSingleExamCards(stu, examType, curExam, prevExam, stGrade){
   return `<div class="row g-2 sec-cards-row analysis-info-cards single-exam-info-cards">${card1}${prevCard}${card3}${card4}${participationCard}</div>`;
 }
 
+// Öğrenci Profili: her sınav türüne, bu öğrencide görünen türler arasında çakışmayan, birbirinden belirgin biçimde ayrışan renk atanır.
+// TYT her zaman mavi, AYT her zaman turuncu; diğer türler kalan renklerden görünme sırasına göre alır (palet: style.css .pe-color-0..7).
+function studentProfileColorMap(types) {
+  const map = {}, used = new Set();
+  const take = (t, idx) => { if(!(t in map) && !used.has(idx)) { map[t] = idx; used.add(idx); } };
+  const tyt = types.find(t => /(^|[^A-ZÇĞİÖŞÜ])TYT([^A-ZÇĞİÖŞÜ]|$)/.test(String(t).toLocaleUpperCase('tr-TR')));
+  const ayt = types.find(t => /(^|[^A-ZÇĞİÖŞÜ])AYT([^A-ZÇĞİÖŞÜ]|$)/.test(String(t).toLocaleUpperCase('tr-TR')));
+  if(tyt !== undefined) take(tyt, 0);
+  if(ayt !== undefined) take(ayt, 1);
+  types.forEach(t => {
+    if(t in map) return;
+    let idx = 0; while(used.has(idx) && idx < 8) idx++;
+    if(idx >= 8) idx = Object.keys(map).length % 8; // 8'den fazla tür olursa renkler başa döner
+    map[t] = idx; used.add(idx);
+  });
+  return map;
+}
+
 function buildStuBoxPlots(stuNo, examType, stuClass, stuGrade, sb) {
   // 1. SİSTEMDE O SINAV TÜRÜNDEN TOPLAM KAÇ TANE YAPILDIĞINI BUL
-  let totalExamsOfType = new Set(Object.values(EXAM_META).filter(m => m.examType === examType).map(m => m.date)).size;
+  let totalExamsOfType = countExamsForTypeGrade(examType, stuGrade);
   
   // 2. 10'dan az sınavda dağılım grafiği gösterilir gibi yapılmaz; kullanıcıya sınır açıkça söylenir.
   if(totalExamsOfType < 10) {
-    return `<div class="stat-limitation no-print"><i class="fas fa-circle-info me-1"></i>Dağılım/kutu grafiği için bu sınav türünde en az 10 sınav gerekir. Şu an ${totalExamsOfType} sınav var.</div>`;
+    return `<div class="stat-limitation no-print"><i class="fas fa-circle-info me-1"></i>Dağılım/kutu grafiği için ${stuGrade}. sınıf ${examType} sınavlarından en az 10 sınav gerekir. Şu an ${totalExamsOfType} sınav var.</div>`;
   }
 
   // Öğrencinin kendi değeri (tüm sınavlardaki net ortalaması)
@@ -2461,7 +2501,7 @@ function rAnl(){
       })); 
       c.a=mkChart('cA',sdLabels,ds);
       let clsBPArea = getEl('clsBoxPlotArea');
-      let totalExamsOfType = new Set(Object.values(EXAM_META).filter(m => m.examType === eT).map(m => m.date)).size;
+      let totalExamsOfType = countExamsForTypeGrade(eT, l || [...new Set(exSel.map(x => getGrade(x.studentClass)))]);
       if(clsBPArea && totalExamsOfType >= 10) {
         let classDataMap = {};
         let lvlForBP = l || (exSel.length > 0 ? getGrade(exSel[0].studentClass) : '');
@@ -2688,6 +2728,14 @@ function rAnl(){
       <div class="col-12 col-md-6 col-lg flex-fill mb-2"><div class="sec-card sec-neg h-100"><div class="sec-icon"><i class="fas fa-exclamation-triangle"></i></div><div class="sec-body"><div class="sec-label">En Zayıf Öğrenci</div><div class="sec-value sec-value-small">${worstStudent ? `${escapeHtml(worstStudent.name)} (${escapeHtml(worstStudent.cls)})` : 'Veri Yok'}</div><div class="sec-sub">${worstStudent ? `${worstStudent.avg.toFixed(2)} Net (Ort.)` : ''}</div></div></div></div>
     </div>`;
 
+    // Seçili ders / seviye / şube / tarih filtresine bağlı kompakt öğrenci listesi (ortalamaya göre sıralı)
+    let _sjMulti = _sjDateCnt >= 2;
+    let subjStuListHtml = stuArr.length ? `<div class="subj-stu-list avoid-break mt-3">
+        <div class="single-exam-chart-title chart-section-title"><i class="fas fa-list-ol"></i>${escapeHtml(toTitleCase(subj))} — Öğrenci Listesi <span class="subj-stu-list-count">(${stuArr.length} öğrenci)</span></div>
+        <div class="table-responsive subj-stu-list-scroll"><table class="table table-sm table-striped table-bordered m-0 subj-stu-list-table"><thead><tr><th>#</th><th>No</th><th>Ad Soyad</th><th>Sınıf</th>${_sjMulti ? '<th>Sınav</th>' : ''}<th>${_sjMulti ? 'Ort. Net' : 'Net'}</th></tr></thead><tbody>${stuArr.map((s,i) => `<tr><td>${i+1}</td><td>${escapeHtml(String(s.no))}</td><td class="subj-stu-name">${escapeHtml(s.name)}</td><td>${escapeHtml(s.cls)}</td>${_sjMulti ? `<td>${s.count}</td>` : ''}<td><strong>${s.avg.toFixed(2)}</strong></td></tr>`).join('')}</tbody></table></div>
+        ${_sjMulti ? '<div class="text-muted small mt-1">Ort. Net, öğrencinin girdiği sınavların ortalamasıdır; "Sınav" sütunu kaç sınava girdiğini gösterir.</div>' : ''}
+      </div>` : '';
+
     let subjTitle = toTitleCase(subj);
     let subjReportName = safeFileName(`${subjTitle}_Analizi`);
     let h = `
@@ -2711,6 +2759,7 @@ function rAnl(){
         ${_sjMinCnt > 1 ? `<div class="text-muted small mt-1">En iyi/en düşük öğrenci sıralamalarına, seçili sınavların en az yarısına (en az ${_sjMinCnt} sınav) giren öğrenciler dahildir.</div>` : ''}
         <div class="single-exam-chart-title chart-section-title"><i class="fas fa-chart-line"></i>${escapeHtml(subjTitle)} — Sınıf Ortalamaları Grafiği</div>
         <div class="chart-box chart-box-lg mt-3 avoid-break"><canvas id="cA"></canvas></div>
+        ${subjStuListHtml}
       </div>
     </div>`;
     r.innerHTML = h;
@@ -2722,7 +2771,7 @@ function rAnl(){
       let datasets = clsList.map((cls, i) => ({ label: cls, backgroundColor: cols[i % cols.length] + 'cc', borderColor: cols[i % cols.length], borderWidth: 1.5, data: dates.map(dt => { let clsExams = dateGroups[dt].filter(e => e.studentClass === cls); if(clsExams.length === 0) return null; return clsExams.reduce((a,e) => a + e.subs[toTitleCase(subj)].net, 0) / clsExams.length; }) }));
       c.a = mkChart('cA', dateLabels, datasets);
       let subjBPArea = getEl('subjBoxPlotArea');
-      let totalExamsOfType = new Set(Object.values(EXAM_META).filter(m => m.examType === eT).map(m => m.date)).size;
+      let totalExamsOfType = countExamsForTypeGrade(eT, lvl || [...new Set(ex.map(x => getGrade(x.studentClass)))]);
       if(subjBPArea && totalExamsOfType >= 10) {
         let subjectClassMap = {};
         clsList.forEach(cls => {
@@ -2886,7 +2935,7 @@ function rAnl(){
         </div>`; r.innerHTML = h;
         setTimeout(() => {
           let bpArea = getEl('genSummaryBPArea');
-          let totalExamsOfType = new Set(Object.values(EXAM_META).filter(m => m.examType === eT).map(m => m.date)).size;
+          let totalExamsOfType = countExamsForTypeGrade(eT, targetLvl || [...new Set(Object.values(stuStats).map(x => getGrade(x.cls)))]);
           if(bpArea && totalExamsOfType >= 10) {
             let genClassMap = {};
             Object.values(stuStats).forEach(s => {
@@ -3108,7 +3157,7 @@ function rAnl(){
 
       setTimeout(() => {
         let bpArea = getEl('examSummaryBPArea');
-        let totalExamsOfType = new Set(Object.values(EXAM_META).filter(m => m.examType === eT).map(m => m.date)).size;
+        let totalExamsOfType = countExamsForTypeGrade(eT, targetLvl || [...new Set(currentExams.map(x => getGrade(x.studentClass)))]);
         
         if(bpArea && totalExamsOfType >= 10) {
           let examClassMap = {};
