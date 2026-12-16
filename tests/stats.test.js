@@ -35,9 +35,11 @@ const code = [
   pick(an, ['_statMean', '_statStd', '_statCohenD', '_lgamma', '_betacf', '_betai', '_tTwoSidedP', '_trendFit',
             '_rankSorted', '_perStudentMeans', '_hasMetric', '_surpriseLabel', '_iqrSpreadInfo']),
   pick(core, ['_applyDerivedRanks']),
+  pick(core, ['metaGrades']),
+  pick(an, ['countExamsForTypeGrade', 'studentProfileColorMap']),
 ].join('\n');
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(code + '\nObject.assign(this,{_parseManualCount,_wizardAvailableGrades,_trendFit,_statCohenD,_rankSorted,_perStudentMeans,_hasMetric,_surpriseLabel,_iqrSpreadInfo,_applyDerivedRanks,parseNumberStrict});', ctx);
+vm.runInContext(code + '\nObject.assign(this,{_parseManualCount,_wizardAvailableGrades,_trendFit,_statCohenD,_rankSorted,_perStudentMeans,_hasMetric,_surpriseLabel,_iqrSpreadInfo,_applyDerivedRanks,parseNumberStrict,countExamsForTypeGrade,studentProfileColorMap});', ctx);
 
 const plain = x => JSON.parse(JSON.stringify(x)); // farklı vm bağlamından gelen dizileri düz değere çevirir
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`);
@@ -116,4 +118,27 @@ test('sınav aktarma: seçilebilir sınıf seviyeleri sistemdeki öğrencilerden
   assert.deepEqual(plain(ctx._wizardAvailableGrades()), ['9', '10', '11', '12']);
   ctx.DB = { s: [] };
   assert.deepEqual(plain(ctx._wizardAvailableGrades()), []);
+});
+
+test('kutu grafiği eşiği: sınav sayısı sınav türü VE sınıf seviyesine göre sayılır', () => {
+  ctx.EXAM_META = {
+    a: { examType: 'TYT', date: '01.10', grades: ['12'] }, b: { examType: 'TYT', date: '08.10', grades: ['12'] },
+    c: { examType: 'TYT', date: '15.10', grades: ['11', '12'] }, d: { examType: 'TYT', date: '22.10', grades: ['11'] },
+    e: { examType: 'AYT', date: '01.10', grades: ['12'] }, f: { examType: 'TYT', date: '29.10' },
+  };
+  assert.equal(ctx.countExamsForTypeGrade('TYT', '12'), 4, '12. sınıf: a,b,c + seviyesi belirtilmeyen f');
+  assert.equal(ctx.countExamsForTypeGrade('TYT', '11'), 3, '11. sınıf: c,d + f');
+  assert.equal(ctx.countExamsForTypeGrade('TYT', '9'), 1, 'yalnızca seviyesi belirtilmeyen f');
+  assert.equal(ctx.countExamsForTypeGrade('AYT', '12'), 1);
+  assert.equal(ctx.countExamsForTypeGrade('TYT', ['11', '12']), 3, 'birden çok seviyede en azı esas alınır');
+  assert.equal(ctx.countExamsForTypeGrade('TYT', ''), 5, 'seviye yoksa tüm tarihler');
+  ctx.EXAM_META = { x: { examType: 'TYT', date: '01.10', grades: ['*'] } };
+  assert.equal(ctx.countExamsForTypeGrade('TYT', '11'), 1, "'*' tüm seviyeler demektir");
+});
+test('öğrenci profili renkleri: TYT mavi, AYT turuncu, çakışma yok', () => {
+  assert.deepEqual(plain(ctx.studentProfileColorMap(['AYT', 'TYT'])), { AYT: 1, TYT: 0 });
+  assert.deepEqual(plain(ctx.studentProfileColorMap(['TYT Deneme', 'AYT Deneme'])), { 'TYT Deneme': 0, 'AYT Deneme': 1 });
+  const m = plain(ctx.studentProfileColorMap(['LGS', 'KTT', 'TYT']));
+  assert.equal(m.TYT, 0); assert.equal(new Set(Object.values(m)).size, 3, 'renkler benzersiz');
+  assert.deepEqual(plain(ctx.studentProfileColorMap(['LGS'])), { LGS: 0 });
 });
