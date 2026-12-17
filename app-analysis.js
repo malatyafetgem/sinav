@@ -711,21 +711,18 @@ function setRiskLevel(level) {
   if(typeof applyExamColorToFilters === 'function') applyExamColorToFilters();
 }
 
-// Kutu grafiği eşiği: sınav türü VE sınıf seviyesi birlikte değerlendirilir (örn. 11. sınıf TYT sayısı, 12. sınıf TYT sayısından bağımsızdır).
+// Kutu grafiği eşiği: sınav sayısı, grafikte çizilen veriyle aynı kaynaktan (DB.e sonuç satırları) sayılır;
+// sınav türü VE sınıf seviyesi birlikte değerlendirilir (örn. 11. sınıf TYT sayısı, 12. sınıf TYT sayısından bağımsızdır).
 // grades: tek seviye ('11'), seviye dizisi veya boş. Birden çok seviye varsa en az sınavı olan seviyenin sayısı döner.
-function countExamsForTypeGrade(examType, grades) {
+// metric: ders grafiğinde ders adı ('biyoloji' / 's_biyoloji'); yalnızca o dersi içeren sınavlar sayılır. 'score'/'totalNet'/boş = tüm sınavlar.
+function countExamsForTypeGrade(examType, grades, metric) {
   let list = (Array.isArray(grades) ? grades : [grades]).map(g => String(g == null ? '' : g).trim()).filter(Boolean);
   list = [...new Set(list)];
+  let subjKey = (metric && metric !== 'score' && metric !== 'totalNet') ? toTitleCase(String(metric).replace(/^s_/, '')) : '';
+  const rows = (DB.e || []).filter(x => x && x.examType === examType && !x.abs && (!subjKey || (x.subs && x.subs[subjKey])));
   const countFor = (g) => {
     let dates = new Set();
-    Object.values(EXAM_META || {}).forEach(m => {
-      if(!m || m.examType !== examType) return;
-      if(g) {
-        let mg = (typeof metaGrades === 'function') ? metaGrades(m) : [];
-        if(mg.length && !mg.includes('*') && !mg.includes(g)) return;
-      }
-      dates.add(m.date);
-    });
+    rows.forEach(x => { if(!g || getGrade(x.studentClass) === g) dates.add(x.date); });
     return dates.size;
   };
   if(!list.length) return countFor('');
@@ -2501,7 +2498,7 @@ function rAnl(){
       })); 
       c.a=mkChart('cA',sdLabels,ds);
       let clsBPArea = getEl('clsBoxPlotArea');
-      let totalExamsOfType = countExamsForTypeGrade(eT, l || [...new Set(exSel.map(x => getGrade(x.studentClass)))]);
+      let totalExamsOfType = countExamsForTypeGrade(eT, l || [...new Set(exSel.map(x => getGrade(x.studentClass)))], sb);
       if(clsBPArea && totalExamsOfType >= 10) {
         let classDataMap = {};
         let lvlForBP = l || (exSel.length > 0 ? getGrade(exSel[0].studentClass) : '');
@@ -2771,7 +2768,7 @@ function rAnl(){
       let datasets = clsList.map((cls, i) => ({ label: cls, backgroundColor: cols[i % cols.length] + 'cc', borderColor: cols[i % cols.length], borderWidth: 1.5, data: dates.map(dt => { let clsExams = dateGroups[dt].filter(e => e.studentClass === cls); if(clsExams.length === 0) return null; return clsExams.reduce((a,e) => a + e.subs[toTitleCase(subj)].net, 0) / clsExams.length; }) }));
       c.a = mkChart('cA', dateLabels, datasets);
       let subjBPArea = getEl('subjBoxPlotArea');
-      let totalExamsOfType = countExamsForTypeGrade(eT, lvl || [...new Set(ex.map(x => getGrade(x.studentClass)))]);
+      let totalExamsOfType = countExamsForTypeGrade(eT, lvl || [...new Set(ex.map(x => getGrade(x.studentClass)))], subj);
       if(subjBPArea && totalExamsOfType >= 10) {
         let subjectClassMap = {};
         clsList.forEach(cls => {

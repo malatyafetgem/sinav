@@ -374,7 +374,9 @@ function xXLMul(cId,fn){
 // Özel modlar yalnızca çıktı türü gerektirdiğinde devreye girer:
 //   - compact-list: çok satırlı toplu liste tabloları
 //   - one-page-summary: tek sınav öğrenci özeti
-const _XPR_LANDSCAPE_IDS = new Set(['kCont','raporCont','raporRes']);
+// kCont (Öğrenci Profili karnesi) ve raporCont (Toplu Rapor karnesi) artık dikey; her sınav türü tek sayfaya sığdırılır (aşağıda fitKarne).
+// Toplu rapor listesi yatay kalır: 'landscape' parametresi açıkça verilir.
+const _XPR_LANDSCAPE_IDS = new Set(['raporRes']);
 const _XPR_LANDSCAPE_TITLES = new Set(['Ogrenci_Tek_Sinav','Ogrenci_Ders','Ogrenci_Veri','Sinif_Analizi']);
 function _xprIsLandscape(sourceId, title, orientation){
   if(orientation === 'landscape') return true;
@@ -399,7 +401,27 @@ function _xprIsMobilePrintDevice(){
 // Yeni palet: birbirinden net ayırt edilebilen, şık 8 renk.
 const _XPR_EXAM_PALETTE = ['#2563eb','#059669','#d97706','#dc2626','#7c3aed','#0891b2','#be185d','#4b5563'];
 
+// Karne çıktısı için sınav türü renkleri: Öğrenci Profili ekranındaki pe-color-N paletinin baskıya uygun (açık) hâli.
+// Baskı genelde siyah-beyaz olduğu için renkler beyazla karıştırılarak açılır (koyu dolgu / koyu başlık yok).
+const _XPR_PE_PALETTE = ['#1d4ed8','#ea580c','#15803d','#7e22ce','#b91c1c','#0e7490','#a16207','#334155'];
+let _xprLightenMode = false;
+function _xprLighten(hex, t){
+  let m = /^#?([0-9a-f]{6})$/i.exec(String(hex||'').trim()); if(!m) return hex;
+  let n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  let mix = c => Math.round(c + (255 - c) * t);
+  return '#' + [mix(r), mix(g), mix(b)].map(c => c.toString(16).padStart(2, '0')).join('');
+}
 function _xprExamColorFor(el){
+  let c = _xprExamColorRaw(el);
+  return (_xprLightenMode && c) ? _xprLighten(c, 0.45) : c;
+}
+function _xprExamColorRaw(el){
+  // 0) Öğrenci Profili blokları: pe-color-N (TYT mavi, AYT turuncu ...)
+  let pe = el.closest && el.closest('[class*="pe-color-"]');
+  if(pe){
+    let pm = (pe.className.toString()||'').match(/pe-color-(\d)/);
+    if(pm && _XPR_PE_PALETTE[parseInt(pm[1],10)]) return _XPR_PE_PALETTE[parseInt(pm[1],10)];
+  }
   // 1) Önce element veya en yakın atadan data-exam-color="0..7" oku
   let scope = el.closest && el.closest('[data-exam-color]');
   if(scope){
@@ -440,6 +462,9 @@ function xPR(sourceId, title, btn, orientation) {
   let isCompactListPrint = (sourceId === 'raporCont' && sourceEl.classList.contains('print-compact-list')) || isExamDetailListPrint;
   let isMobileListPrint = isCompactListPrint && _xprIsMobilePrintDevice();
   let isOnePageSummaryPrint = title === 'Ogrenci_Tek_Sinav';
+  // Karne çıktısı (Öğrenci Profili / Toplu Rapor karnesi): dikey, her sınav türü tek sayfaya sığdırılır, açık renkler.
+  let isKarnePrint = !isCompactListPrint && !isOnePageSummaryPrint && (sourceId === 'kCont' || sourceId === 'raporCont');
+  _xprLightenMode = isKarnePrint;
   // Masaüstünde liste yatay kalır. Mobil tarayıcılar çoğu kez landscape'i yok saydığı için
   // mobil liste çıktısı özel portrait düzeniyle hazırlanır.
   if(isCompactListPrint) isLandscape = !isMobileListPrint;
@@ -743,15 +768,19 @@ function xPR(sourceId, title, btn, orientation) {
   let paletteCss = _XPR_EXAM_PALETTE.map((c,i) => `.exam-color-${i}{--exam-color:${c};}`).join('\n');
   let printModeClass = isCompactListPrint
     ? `print-compact-list-mode${isMobileListPrint ? ' print-mobile-list-mode' : ''}${isExamDetailListPrint ? ' print-exam-detail-list-mode' : ''}`
-    : (isOnePageSummaryPrint ? 'print-one-page-summary-mode' : 'print-standard-report-mode');
-  let printBaseFont = isMobileListPrint ? '9.2px' : (isCompactListPrint ? '10.5px' : (isOnePageSummaryPrint ? '9px' : (isLandscape ? '10px' : '10.5px')));
+    : (isOnePageSummaryPrint ? 'print-one-page-summary-mode' : ('print-standard-report-mode' + (isKarnePrint ? ' print-karne-mode' : '')));
+  const useCompactVals = isLandscape || isKarnePrint; // karne: dikey sayfada da yatay çıktıdaki yazı/grafik boyutları
+  let printBaseFont = isMobileListPrint ? '9.2px' : (isCompactListPrint ? '10.5px' : (isOnePageSummaryPrint ? '9px' : (useCompactVals ? '10px' : '10.5px')));
   let printPageMargin = isMobileListPrint ? '4mm 2.5mm' : (isCompactListPrint ? '7mm 6mm' : (isOnePageSummaryPrint ? '6mm 6mm' : '8mm 7mm'));
-  let printTableFont = isMobileListPrint ? '7.4px' : (isCompactListPrint ? '9px' : (isOnePageSummaryPrint ? '7.5px' : (isLandscape ? '8px' : '9px')));
-  let printTableHeadFont = isMobileListPrint ? '7px' : (isCompactListPrint ? '8.8px' : (isOnePageSummaryPrint ? '7.2px' : (isLandscape ? '7.5px' : '8.5px')));
+  let printTableFont = isMobileListPrint ? '7.4px' : (isCompactListPrint ? '9px' : (isOnePageSummaryPrint ? '7.5px' : (useCompactVals ? '8px' : '9px')));
+  let printTableHeadFont = isMobileListPrint ? '7px' : (isCompactListPrint ? '8.8px' : (isOnePageSummaryPrint ? '7.2px' : (useCompactVals ? '7.5px' : '8.5px')));
   let printTablePadding = isMobileListPrint ? '1.35px 1.6px' : (isCompactListPrint ? '3px 4px' : (isOnePageSummaryPrint ? '1.5px 3px' : '2px 4px'));
-  let printChartMaxHeight = isOnePageSummaryPrint ? '112px' : (isLandscape ? '150px' : '180px');
-  let printBoxplotMaxHeight = isOnePageSummaryPrint ? '92px' : (isLandscape ? '110px' : '140px');
+  let printChartMaxHeight = isOnePageSummaryPrint ? '112px' : (useCompactVals ? '150px' : '180px');
+  let printBoxplotMaxHeight = isOnePageSummaryPrint ? '92px' : (useCompactVals ? '110px' : '140px');
 
+  // Karne sığdırma için yazdırılabilir alan (px, 96 dpi): A4 − kenar boşlukları (8mm 7mm)
+  const _mm2px = mm => mm * 96 / 25.4;
+  const fitPageH = Math.floor(_mm2px((isLandscape ? 210 : 297) - 16)), fitPageW = Math.floor(_mm2px((isLandscape ? 297 : 210) - 14));
   let printHtml = `<!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -1100,6 +1129,17 @@ ${cssLinks}
     break-inside:avoid !important;
   }
 
+  /* Karne modu: açık renkler (baskı genelde siyah-beyaz), çok sınavlı bloklar için yoğun tablo */
+  body.print-karne-mode .exam-type-block h5,body.print-karne-mode .exam-type-block .card-title,body.print-karne-mode .exam-type-block .text-primary{color:#1f2937 !important;}
+  body.print-karne-mode tr.avg-row td{color:#1f2937 !important;}
+  body.print-karne-mode .sec-card .sec-icon{color:#1f2937 !important;}
+  body.print-karne-mode .sec-card.sec-pos .sec-icon{background:#bfe3cf !important;}
+  body.print-karne-mode .sec-card.sec-neg .sec-icon{background:#f3c2c7 !important;}
+  body.print-karne-mode .sec-card.sec-neutral .sec-icon{background:#dfe3e7 !important;}
+  body.print-karne-mode .karne-dense .table th,body.print-karne-mode .karne-dense .table td{padding:1px 3px !important;line-height:1.15 !important;}
+  body.print-karne-mode .karne-dense .boxplot-svg{max-height:96px !important;}
+  body.print-karne-mode .karne-dense .print-chart-img{max-height:125px !important;}
+
   /* Gizle */
   .no-print,button:not(.risk-badge),.btn:not(.risk-badge),.scroll-hint,.d-flex.justify-content-end,#riskPanel,
   .app-sidebar,.app-header,.app-main>.overlay{display:none !important;}
@@ -1113,7 +1153,45 @@ ${cssLinks}
 <script>
 (function(){
   var printed=false;
-  function doPrint(){ if(printed) return; printed=true; window.print(); }
+  var KARNE_FIT=${isKarnePrint ? 'true' : 'false'}, FIT_PAGE_H=${fitPageH}, FIT_PAGE_W=${fitPageW}, FIT_MIN=0.72, fitted=false;
+  // Her sınav türü bloğunu tek sayfaya sığdırır: önce yoğun tablo, sonra gerekirse (alt sınır %72) orantılı küçültme.
+  // Ölçüm, sayfa içerik genişliğine eşitlenmiş düzende yapılır; bu yüzden yazdırma düzeniyle aynı sonucu verir.
+  function fitKarne(){
+    if(!KARNE_FIT || fitted) return; fitted=true;
+    var root=document.documentElement, oldW=root.style.width;
+    root.style.width=FIT_PAGE_W+'px';
+    var availFull=FIT_PAGE_H-6;
+    Array.prototype.slice.call(document.querySelectorAll('.exam-type-block')).forEach(function(blk){
+      var wrap=document.createElement('div');
+      wrap.className='karne-fit'; wrap.style.display='flow-root';
+      var pb=blk.style.pageBreakBefore||blk.style.breakBefore;
+      if(pb){ wrap.style.pageBreakBefore='always'; wrap.style.breakBefore='page'; blk.style.pageBreakBefore=''; blk.style.breakBefore=''; }
+      blk.parentNode.insertBefore(wrap, blk); wrap.appendChild(blk);
+      // Sayfanın başında olmayan ilk blok (örn. karne başlığının altındaki blok) için üstte kullanılan yükseklik düşülür
+      var y0=0;
+      if(!pb){
+        y0=wrap.getBoundingClientRect().top;
+        for(var a=wrap.parentNode; a && a!==document.body && a!==document.documentElement; a=a.parentNode){
+          if(a.style && (a.style.breakBefore==='page' || a.style.pageBreakBefore==='always')){ y0-=a.getBoundingClientRect().top; break; }
+        }
+        if(y0<0) y0=0;
+      }
+      var avail=availFull-y0;
+      var h=wrap.getBoundingClientRect().height;
+      if(h<=avail) return;
+      if(blk.querySelectorAll('tbody tr').length>14){ blk.classList.add('karne-dense'); h=wrap.getBoundingClientRect().height; }
+      var s=1;
+      for(var i=0;i<6;i++){
+        var ratio=avail/h;
+        if(h<=avail && ratio<1.04) break;
+        var ns=Math.min(1, Math.max(FIT_MIN, s*ratio*0.995));
+        if(Math.abs(ns-s)<0.003) break;
+        s=ns; blk.style.zoom=s; h=wrap.getBoundingClientRect().height;
+      }
+    });
+    root.style.width=oldW;
+  }
+  function doPrint(){ if(printed) return; printed=true; try{ fitKarne(); }catch(e){} window.print(); }
   function waitImages(){
     return Promise.all(Array.prototype.slice.call(document.images).map(function(img){
       if(img.complete) return Promise.resolve();
