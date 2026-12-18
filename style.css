@@ -3639,7 +3639,7 @@ body.desktop-site-mode .bottom-nav {
 .subj-stu-list-count { font-weight:400; color:#6c757d; font-size:0.9em; }
 
 /* ===== ÖĞRENCİ PROFİLİ — SINAV TÜRÜ AYRIMI (TYT / AYT vb. ilk bakışta ayırt edilsin) ===== */
-/* Palet: bu öğrencide görünen türler arasında çakışmaz; TYT = mavi, AYT = turuncu. */
+/* Palet: sistemdeki her sınav türü için kalıcı ve benzersiz (10 renk); TYT = mavi, AYT = turuncu. */
 .pe-color-0 { --pe-color:#1d4ed8; --pe-rgb:29,78,216; }   /* mavi */
 .pe-color-1 { --pe-color:#ea580c; --pe-rgb:234,88,12; }   /* turuncu */
 .pe-color-2 { --pe-color:#15803d; --pe-rgb:21,128,61; }   /* yeşil */
@@ -3648,6 +3648,8 @@ body.desktop-site-mode .bottom-nav {
 .pe-color-5 { --pe-color:#0e7490; --pe-rgb:14,116,144; }  /* camgöbeği */
 .pe-color-6 { --pe-color:#a16207; --pe-rgb:161,98,7; }    /* altın */
 .pe-color-7 { --pe-color:#334155; --pe-rgb:51,65,85; }    /* kurşun */
+.pe-color-8 { --pe-color:#db2777; --pe-rgb:219,39,119; }  /* pembe */
+.pe-color-9 { --pe-color:#65a30d; --pe-rgb:101,163,13; }  /* limon yeşili */
 
 #kCont .exam-type-block.karne-bolum.pe-block {
   --exam-color: var(--pe-color); --exam-color-rgb: var(--pe-rgb);

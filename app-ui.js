@@ -403,8 +403,16 @@ const _XPR_EXAM_PALETTE = ['#2563eb','#059669','#d97706','#dc2626','#7c3aed','#0
 
 // Karne çıktısı için sınav türü renkleri: Öğrenci Profili ekranındaki pe-color-N paletinin baskıya uygun (açık) hâli.
 // Baskı genelde siyah-beyaz olduğu için renkler beyazla karıştırılarak açılır (koyu dolgu / koyu başlık yok).
-const _XPR_PE_PALETTE = ['#1d4ed8','#ea580c','#15803d','#7e22ce','#b91c1c','#0e7490','#a16207','#334155'];
+const _XPR_PE_PALETTE = ['#1d4ed8','#ea580c','#15803d','#7e22ce','#b91c1c','#0e7490','#a16207','#334155','#db2777','#65a30d'];
 let _xprLightenMode = false;
+// Siyah-beyaz baskıda açık renkler birbirine yakın gri çıktığı için sınav türleri ayrıca kenarlık çizgisiyle de ayrılır:
+// TYT (mavi) düz, AYT (turuncu) kesikli, 3. tür noktalı, 4. tür çift çizgi; sonrakiler bu 4 deseni sırayla tekrarlar (palet sırası: pe-color-0..9).
+const _XPR_PE_BORDER_STYLES = ['solid','dashed','dotted','double','solid','dashed','dotted','double','solid','dashed'];
+function _xprBorderStyleFor(el){
+  let pe = el && el.closest && el.closest('[class*="pe-color-"]');
+  let m = pe && (pe.className.toString()||'').match(/pe-color-(\d)/);
+  return m ? (_XPR_PE_BORDER_STYLES[parseInt(m[1],10)] || 'solid') : 'solid';
+}
 function _xprLighten(hex, t){
   let m = /^#?([0-9a-f]{6})$/i.exec(String(hex||'').trim()); if(!m) return hex;
   let n = parseInt(m[1], 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
@@ -614,8 +622,9 @@ function xPR(sourceId, title, btn, orientation) {
     el.style.setProperty('--exam-color', color);
     el.setAttribute('data-print-color', color);
     if(el.classList.contains('exam-type-block') || el.classList.contains('karne-bolum')){
-      el.style.borderLeft  = `4px solid ${color}`;
-      el.style.borderRight = `4px solid ${color}`;
+      let _bs = _xprLightenMode ? _xprBorderStyleFor(src) : 'solid';
+      el.style.borderLeft  = `4px ${_bs} ${color}`;
+      el.style.borderRight = `4px ${_bs} ${color}`;
       el.style.borderTop   = `1px solid #c7d0db`;
       el.style.borderBottom= `1px solid #c7d0db`;
       el.style.borderRadius= '6px';
@@ -697,6 +706,16 @@ function xPR(sourceId, title, btn, orientation) {
     el.style.boxShadow = 'none';
     el.style.borderRadius = cs.borderRadius || '4px';
   });
+
+  // Karne çıktısında Toplu Rapor blokları (.card.exam-type-block) da Öğrenci Profili blokları gibi renkli ve desenli (düz/kesikli) kenar şeridi taşır;
+  // yukarıdaki kart döngüsü bu bloğun şeridini ince çizgiye çevirdiği için burada yeniden uygulanır.
+  if(_xprLightenMode){
+    clone.querySelectorAll('.exam-type-block.card[data-print-color]').forEach(el => {
+      let c = el.getAttribute('data-print-color'), bs = _xprBorderStyleFor(el);
+      el.style.borderLeft  = `4px ${bs} ${c}`;
+      el.style.borderRight = `4px ${bs} ${c}`;
+    });
+  }
 
   // ── SAYFA KIRMA: Her sınav türü kendi sayfasında ──────────────────
   // Toplu rapor (öğrenciler arası): her wrapper yeni sayfa
@@ -1136,6 +1155,8 @@ ${cssLinks}
   body.print-karne-mode .sec-card.sec-pos .sec-icon{background:#bfe3cf !important;}
   body.print-karne-mode .sec-card.sec-neg .sec-icon{background:#f3c2c7 !important;}
   body.print-karne-mode .sec-card.sec-neutral .sec-icon{background:#dfe3e7 !important;}
+  body.print-karne-mode .print-page-hdr{background:#f3f6fb !important;color:#111827 !important;border-left:4px solid var(--exam-color,#94a3b8);border-bottom:1px solid #cbd5e1;}
+  body.print-karne-mode .print-page-hdr *{color:#111827 !important;}
   body.print-karne-mode .karne-dense .table th,body.print-karne-mode .karne-dense .table td{padding:1px 3px !important;line-height:1.15 !important;}
   body.print-karne-mode .karne-dense .boxplot-svg{max-height:96px !important;}
   body.print-karne-mode .karne-dense .print-chart-img{max-height:125px !important;}

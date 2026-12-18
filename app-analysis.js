@@ -1375,21 +1375,35 @@ function buildSingleExamCards(stu, examType, curExam, prevExam, stGrade){
   return `<div class="row g-2 sec-cards-row analysis-info-cards single-exam-info-cards">${card1}${prevCard}${card3}${card4}${participationCard}</div>`;
 }
 
-// Öğrenci Profili: her sınav türüne, bu öğrencide görünen türler arasında çakışmayan, birbirinden belirgin biçimde ayrışan renk atanır.
-// TYT her zaman mavi, AYT her zaman turuncu; diğer türler kalan renklerden görünme sırasına göre alır (palet: style.css .pe-color-0..7).
+// Sınav türü → renk indeksi: sistemdeki TÜM türler için kalıcı ve benzersiz.
+// Aynı tür her öğrencide, ekranda ve baskıda aynı rengi alır; farklı türler farklı renk alır.
+// 0 = TYT (mavi) ve 1 = AYT (turuncu) her zaman ayrılmıştır; diğer türler ilk sınav tarihine göre (eskiden yeniye, eşitse ada göre)
+// 2, 3, 4... sırasıyla renk alır. Palet 10 renktir (style.css .pe-color-0..9); 2..9 arasındaki renkler 8'den fazla ek tür olursa başa döner.
+// Baskıda (siyah-beyaz) renge ek olarak kenarlık deseni de kullanılır (app-ui.js _XPR_PE_BORDER_STYLES).
+const PE_COLOR_COUNT = 10;
+function examTypeColorIndexMap(extraTypes) {
+  const first = {};
+  const metas = (typeof EXAM_META !== 'undefined' && EXAM_META) ? Object.values(EXAM_META) : [];
+  const ts = d => d ? srt(d, '01.01.1970') : Infinity;
+  metas.forEach(m => { if(m && m.examType && (!(m.examType in first) || ts(m.date) < ts(first[m.examType]))) first[m.examType] = m.date; });
+  (extraTypes || []).forEach(t => { if(!(t in first)) first[t] = ''; });
+  const types = Object.keys(first);
+  const byDate = (a, b) => (ts(first[a]) - ts(first[b])) || String(a).localeCompare(String(b), 'tr');
+  const isT = (t, re) => re.test(String(t).toLocaleUpperCase('tr-TR'));
+  const map = {};
+  const tyt = types.filter(t => isT(t, /(^|[^A-ZÇĞİÖŞÜ])TYT([^A-ZÇĞİÖŞÜ]|$)/)).sort(byDate)[0];
+  const ayt = types.filter(t => isT(t, /(^|[^A-ZÇĞİÖŞÜ])AYT([^A-ZÇĞİÖŞÜ]|$)/)).sort(byDate)[0];
+  if(tyt !== undefined) map[tyt] = 0;
+  if(ayt !== undefined) map[ayt] = 1;
+  let n = 0;
+  types.filter(t => !(t in map)).sort(byDate).forEach(t => { map[t] = 2 + (n % (PE_COLOR_COUNT - 2)); n++; });
+  return map;
+}
+
+// Öğrenci Profili / Toplu Rapor: verilen türler için (yukarıdaki sistem geneli) renk indeksleri
 function studentProfileColorMap(types) {
-  const map = {}, used = new Set();
-  const take = (t, idx) => { if(!(t in map) && !used.has(idx)) { map[t] = idx; used.add(idx); } };
-  const tyt = types.find(t => /(^|[^A-ZÇĞİÖŞÜ])TYT([^A-ZÇĞİÖŞÜ]|$)/.test(String(t).toLocaleUpperCase('tr-TR')));
-  const ayt = types.find(t => /(^|[^A-ZÇĞİÖŞÜ])AYT([^A-ZÇĞİÖŞÜ]|$)/.test(String(t).toLocaleUpperCase('tr-TR')));
-  if(tyt !== undefined) take(tyt, 0);
-  if(ayt !== undefined) take(ayt, 1);
-  types.forEach(t => {
-    if(t in map) return;
-    let idx = 0; while(used.has(idx) && idx < 8) idx++;
-    if(idx >= 8) idx = Object.keys(map).length % 8; // 8'den fazla tür olursa renkler başa döner
-    map[t] = idx; used.add(idx);
-  });
+  const g = examTypeColorIndexMap(types), map = {};
+  types.forEach(t => { map[t] = g[t]; });
   return map;
 }
 
@@ -3691,6 +3705,7 @@ async function generateRapor() {
 
       let typs = Object.keys(grp).sort(); if(typs.length === 0) return;
       let stGrade = getGrade(stu.class);
+      let _rPeColors = studentProfileColorMap(typs); // baskıda TYT mavi / AYT turuncu (Öğrenci Profili ile aynı palet)
 
       html += `<div class="student-rapor-wrapper">`;
       html += `<div class="report-header report-header-tight no-print"><span class="report-title-main"><i class="fas fa-user-graduate me-2"></i><strong>${escapeHtml(stu.name)}</strong> — Genel Karne Özeti</span><span class="report-title-sub">Sınıf: ${escapeHtml(stu.class)} | ${new Date().toLocaleDateString('tr-TR')}</span></div>`;
@@ -3753,7 +3768,7 @@ let genAvgScoreR = allGradeExamsR.length > 0 ? (allGradeExamsR.reduce((a,e)=>a+e
         let bpId = 'rBP_' + stu.no.replace(/[^a-zA-Z0-9]/g,'_') + '_' + t.replace(/[^a-zA-Z0-9]/g,'_');
         let _rExColorIdx = (typeof examColorIdx === 'function') ? examColorIdx(t) : 0;
         let _rExLabel    = (typeof toExamLabel === 'function') ? toExamLabel(t) : t;
-        html += `<div class="card shadow-sm mb-4 exam-type-block exam-color-${_rExColorIdx}${typs.indexOf(t)===0?' exam-type-first':''}" data-stu-name="${escapeHtml(stu.name)}" data-stu-class="${escapeHtml(stu.class)}" data-exam-color-idx="${_rExColorIdx}" data-exam-color="${_rExColorIdx}">
+        html += `<div class="card shadow-sm mb-4 exam-type-block exam-color-${_rExColorIdx} pe-color-${_rPeColors[t]}${typs.indexOf(t)===0?' exam-type-first':''}" data-stu-name="${escapeHtml(stu.name)}" data-stu-class="${escapeHtml(stu.class)}" data-exam-color-idx="${_rExColorIdx}" data-exam-color="${_rExColorIdx}">
           <div class="card-header sa-exam-header"><h3 class="card-title card-title-md m-0"><i class="fas fa-book me-2"></i>${escapeHtml(_rExLabel)} Sınavları</h3></div>
           <div class="card-body p-2">
             ${cardsHtml}
