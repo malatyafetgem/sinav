@@ -37,12 +37,15 @@ const code = [
   pick(core, ['_applyDerivedRanks']),
   ui.match(/^const _XPR_LANDSCAPE_IDS = .*;$/m)[0],
   ui.match(/^const _XPR_LANDSCAPE_TITLES = .*;$/m)[0],
-  pick(ui, ['_xprLighten', '_xprIsLandscape']),
+  ui.match(/^const _XPR_PE_BORDER_STYLES = .*;$/m)[0],
+  pick(ui, ['_xprLighten', '_xprIsLandscape', '_xprBorderStyleFor']),
   pick(core, ['metaGrades']),
-  pick(an, ['countExamsForTypeGrade', 'studentProfileColorMap']),
+  pick(core, ['parseExamDate', 'srt']),
+  an.match(/^const PE_COLOR_COUNT = .*;$/m)[0],
+  pick(an, ['countExamsForTypeGrade', 'examTypeColorIndexMap', 'studentProfileColorMap']),
 ].join('\n');
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(code + '\nObject.assign(this,{_parseManualCount,_wizardAvailableGrades,_trendFit,_statCohenD,_rankSorted,_perStudentMeans,_hasMetric,_surpriseLabel,_iqrSpreadInfo,_applyDerivedRanks,parseNumberStrict,countExamsForTypeGrade,studentProfileColorMap,_xprLighten,_xprIsLandscape});', ctx);
+vm.runInContext(code + '\nObject.assign(this,{_parseManualCount,_wizardAvailableGrades,_trendFit,_statCohenD,_rankSorted,_perStudentMeans,_hasMetric,_surpriseLabel,_iqrSpreadInfo,_applyDerivedRanks,parseNumberStrict,countExamsForTypeGrade,examTypeColorIndexMap,studentProfileColorMap,_xprLighten,_xprIsLandscape,_xprBorderStyleFor});', ctx);
 
 const plain = x => JSON.parse(JSON.stringify(x)); // farklı vm bağlamından gelen dizileri düz değere çevirir
 const near = (a, b, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≉ ${b}`);
@@ -144,14 +147,32 @@ test('kutu grafiği eşiği: sınav sayısı sınav türü VE sınıf seviyesine
   assert.equal(ctx.countExamsForTypeGrade('TYT', '12', 's_biyoloji'), 2, 's_ önekli anahtar da kabul edilir');
   assert.equal(ctx.countExamsForTypeGrade('TYT', '12', 'totalNet'), 3);
 });
-test('öğrenci profili renkleri: TYT mavi, AYT turuncu, çakışma yok', () => {
-  assert.deepEqual(plain(ctx.studentProfileColorMap(['AYT', 'TYT'])), { AYT: 1, TYT: 0 });
-  assert.deepEqual(plain(ctx.studentProfileColorMap(['TYT Deneme', 'AYT Deneme'])), { 'TYT Deneme': 0, 'AYT Deneme': 1 });
-  const m = plain(ctx.studentProfileColorMap(['LGS', 'KTT', 'TYT']));
-  assert.equal(m.TYT, 0); assert.equal(new Set(Object.values(m)).size, 3, 'renkler benzersiz');
-  assert.deepEqual(plain(ctx.studentProfileColorMap(['LGS'])), { LGS: 0 });
+test('sınav türü renkleri: sistem genelinde kalıcı ve benzersiz, TYT mavi / AYT turuncu', () => {
+  const m = (examType, date) => ({ examType, date });
+  ctx.EXAM_META = { a: m('LGS', '01.10.2026'), b: m('AYT', '05.10.2026'), c: m('TYT', '09.10.2026'), d: m('KPSS', '03.10.2026'), e: m('LGS', '20.09.2026') };
+  const g = plain(ctx.examTypeColorIndexMap());
+  assert.equal(g.TYT, 0); assert.equal(g.AYT, 1);
+  assert.equal(g.LGS, 2, 'ilk sınav tarihi en eski olan tür sıradaki rengi alır (20.09)');
+  assert.equal(g.KPSS, 3);
+  assert.equal(new Set(Object.values(g)).size, 4, 'her tür farklı renk');
+  // aynı tür, öğrencide kaç tür olursa olsun hep aynı renk
+  assert.deepEqual(plain(ctx.studentProfileColorMap(['LGS'])), { LGS: 2 });
+  assert.deepEqual(plain(ctx.studentProfileColorMap(['TYT', 'LGS', 'AYT'])), { TYT: 0, LGS: 2, AYT: 1 });
+  assert.deepEqual(plain(ctx.studentProfileColorMap(['KPSS'])), { KPSS: 3 });
 });
-
+test('sınav türü renkleri: yeni tür eklenince mevcutlar kayma yapmaz, 10 tür birbirinden farklıdır', () => {
+  const meta = {}; const names = ['TYT', 'AYT', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'];
+  names.forEach((n, i) => { meta[n] = { examType: n, date: String(10 + i) + '.10.2026' }; });
+  ctx.EXAM_META = meta;
+  const before = plain(ctx.examTypeColorIndexMap());
+  assert.equal(new Set(Object.values(before)).size, 10, '10 tür = 10 farklı renk');
+  meta.T9 = { examType: 'T9', date: '25.10.2026' }; // sonradan eklenen yeni tür
+  const after = plain(ctx.examTypeColorIndexMap());
+  names.forEach(n => assert.equal(after[n], before[n], n + ' rengi değişmemeli'));
+  assert.ok(after.T9 >= 2 && after.T9 <= 9, '10. üstü türler 2..9 arasında başa döner');
+  ctx.EXAM_META = {};
+  assert.deepEqual(plain(ctx.studentProfileColorMap(['TYT Deneme', 'AYT Deneme'])), { 'TYT Deneme': 0, 'AYT Deneme': 1 });
+});
 test('yazdırma yönü: karne dikey, liste/özel çıktılar yatay', () => {
   assert.equal(ctx._xprIsLandscape('kCont', 'Karne'), false, 'Öğrenci Profili karnesi dikey');
   assert.equal(ctx._xprIsLandscape('raporCont', 'Toplu_Karne'), false, 'Toplu rapor karnesi dikey');
@@ -164,4 +185,15 @@ test('baskı renkleri: beyazla karıştırarak açma', () => {
   assert.equal(ctx._xprLighten('#1d4ed8', 0), '#1d4ed8');
   assert.equal(ctx._xprLighten('#ffffff', 0.45), '#ffffff');
   assert.equal(ctx._xprLighten('var(--x)', 0.45), 'var(--x)', 'hex olmayan değer değişmez');
+});
+
+test('baskı kenarlık deseni: TYT düz, AYT kesikli, bilinmeyen düz', () => {
+  const el = c => ({ closest: () => c === null ? null : { className: 'card exam-type-block pe-color-' + c } });
+  assert.equal(ctx._xprBorderStyleFor(el(0)), 'solid');
+  assert.equal(ctx._xprBorderStyleFor(el(1)), 'dashed');
+  assert.equal(ctx._xprBorderStyleFor(el(2)), 'dotted');
+  assert.equal(ctx._xprBorderStyleFor(el(3)), 'double');
+  assert.equal(ctx._xprBorderStyleFor(el(4)), 'solid', 'desen 4 türde bir tekrarlanır');
+  assert.equal(ctx._xprBorderStyleFor(el(9)), 'dashed');
+  assert.equal(ctx._xprBorderStyleFor(el(null)), 'solid');
 });
